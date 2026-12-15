@@ -1,0 +1,14 @@
+{
+  "name": "max-zhi-shi-bot",
+  "version": "1.0.0",
+  "description": "ЭОР: интерактивный тренажёр-бот MAX «Жи-ши, ча-ща» (2 класс)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/game.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

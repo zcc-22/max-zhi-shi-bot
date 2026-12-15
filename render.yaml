@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: max-zhi-shi-bot
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node src/index.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_TLS_REJECT_UNAUTHORIZED
+        value: "0"
+      - key: MAX_BOT_TOKEN
+        sync: false
