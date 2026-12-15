@@ -13,6 +13,7 @@
   let pos = 0;
   let right = 0;
   let locked = false;
+  let triedOnce = false; // был ли ошибочный ответ в текущем задании
 
   // ---------- Речь ёжика ----------
   function say(text, mood) {
@@ -122,6 +123,7 @@
     tasks = Z.buildTasks(m);
     pos = 0;
     right = 0;
+    triedOnce = false;
     const names = { all: 'вся тренировка', letter: 'вставь букву', choice: 'выбери слово', error: 'найди ошибку' };
     say(`Отлично! Начинаем: «${names[m]}». Заданий: ${tasks.length}. Вперёд! 🦔`, 'wow');
     renderTask();
@@ -174,10 +176,11 @@
     const ok = Z.checkAnswer(t, raw);
     const text = Z.feedback(t, ok);
     if (ok) {
-      right++;
+      if (!triedOnce) right++;
       sfx('ok');
       say(pick(['Молодец! 🌟', 'Вот это да! 🎉', 'Точно! Я знал, что получится! 🦔', 'Супер-пупер! ⭐']), 'happy');
     } else {
+      triedOnce = true;
       sfx('bad');
       say(pick(['Ой, не так. Но не беда — ошибаться нормально! 🌱', 'Почти! Давай подумаем вместе 🤔', 'Хм, я бы иначе написал. Попробуй ещё раз! 💪']), 'sad');
     }
@@ -188,15 +191,18 @@
       <div class="meta">Задание ${pos + 1} из ${tasks.length} · Правильно: ${right}</div>
       <div class="result">${text}</div>
       <div class="btns" style="margin-top:12px">
-        <button class="big ${ok ? '' : 'blue'}" id="nextBtn">${pos + 1 >= tasks.length ? '🏁 Завершить' : '➡️ Дальше'}</button>
+        ${ok ? '' : '<button class="big blue" id="retryBtn">🔄 Попробовать ещё раз</button>'}
+        <button class="big ${ok ? '' : 'orange'}" id="nextBtn">${pos + 1 >= tasks.length ? '🏁 Завершить' : '➡️ Дальше'}</button>
         <button class="big ghost" id="quitBtn">🛑 Выйти из теста</button>
       </div>`;
+    if (!ok) $('retryBtn').addEventListener('click', () => { sfx('click'); renderTask(); });
     $('nextBtn').addEventListener('click', () => { sfx('click'); next(); });
     $('quitBtn').addEventListener('click', () => { sfx('click'); quit(); });
   }
 
   function next() {
     pos++;
+    triedOnce = false;
     if (pos >= tasks.length) return finish();
     renderTask();
   }
