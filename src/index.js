@@ -27,6 +27,36 @@ const api = new MaxApi(token);
 const sessions = new Map();
 let botUserId = null; // ID бота, определяется при старте
 
+// Состояние (marker MAX + сессии) переживает перезапуски процесса.
+// На хостинге по расписанию (GitHub Actions) процесс живёт несколько часов,
+// затем перезапускается — без state.json ученики теряли бы тест на середине.
+const STATE_FILE = process.env.STATE_FILE || path.join(__dirname, '..', 'state.json');
+
+function loadState() {
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      const data = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+      if (data.sessions) {
+        for (const [k, v] of Object.entries(data.sessions)) sessions.set(k, v);
+      }
+      console.log(`[state] загружено: ${sessions.size} сессий`);
+      return data.marker;
+    }
+  } catch (err) {
+    console.error(`[state] ${err.message}`);
+  }
+  return undefined;
+}
+
+function saveState(marker) {
+  try {
+    const data = { marker, savedAt: Date.now(), sessions: Object.fromEntries(sessions) };
+    fs.writeFileSync(STATE_FILE, JSON.stringify(data));
+  } catch (err) {
+    console.error(`[state] save: ${err.message}`);
+  }
+}
+
 // Health-сервер: хостинг (Render) засыпает без входящих запросов,
 // внешний пинг каждые 10 мин держит сервис бодрым.
 // Локально PORT не задан — сервер не поднимается.
@@ -208,7 +238,31 @@ async function main() {
   botUserId = me.user_id;
   console.log(`Бот запущен: ${me.name || me.first_name} (@${me.username || '-'})`);
 
-  let marker;
+  let marker = loadState();
+
+  // Периодическое сохранение состояния (marker + сессии)
+  const saveTimer = setInterval(() => saveState(marker), 60 * 1000);
+
+  // Для хостинга по расписанию: RUN_SECONDS — автозавершение с сохранением,
+  // чтобы уложиться в лимит времени задачи (GitHub Actions — 6 часов).
+  const runSeconds = parseInt(process.env.RUN_SECONDS || '0', 10);
+  if (runSeconds > 0) {
+    setTimeout(() => {
+      console.log('[run] лимит времени достигнут, сохраняюсь и выхожу');
+      saveState(marker);
+      process.exit(0);
+    }, runSeconds * 1000);
+  }
+
+  // Корректное завершение по сигналу (cancel job в Actions)
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    process.on(sig, () => {
+      console.log(`[run] ${sig}, сохраняюсь и выхожу`);
+      saveState(marker);
+      process.exit(0);
+    });
+  }
+
   for (;;) {
     try {
       const res = await api.getUpdates(marker, 30);
@@ -220,6 +274,7 @@ async function main() {
           console.error(`[update ${u.update_type}] ${err.message}`);
         }
       }
+      saveState(marker); // состояние актуально после каждого цикла опроса
     } catch (err) {
       console.error(`[poll] ${err.message}`);
       await new Promise((r) => setTimeout(r, 3000));

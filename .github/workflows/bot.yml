@@ -1,0 +1,58 @@
+name: bot
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# Ровно один экземпляр бота: пока текущий работает, следующий запуск
+# по расписанию ждёт в очереди и стартует сразу после его завершения.
+concurrency:
+  group: max-zhi-shi-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore state
+        run: |
+          git fetch origin state --depth=1 || true
+          if git rev-parse --verify origin/state >/dev/null 2>&1; then
+            git show origin/state:state.json > state.json || true
+          fi
+
+      - name: Run bot
+        env:
+          MAX_BOT_TOKEN: ${{ secrets.MAX_BOT_TOKEN }}
+          NODE_TLS_REJECT_UNAUTHORIZED: '0'
+          RUN_SECONDS: '3480'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node src/index.js &
+          BOT=$!
+          # Каждые 5 минут пушим state.json в ветку state (на случай сбоя)
+          while kill -0 $BOT 2>/dev/null; do
+            sleep 300
+            if [ -f state.json ]; then
+              git add -f state.json
+              if ! git diff --cached --quiet; then
+                git commit -m "state $(date -u +%FT%TZ)" && git push origin HEAD:state --force
+              fi
+            fi
+          done
+          wait $BOT
+          # Финальный пуш состояния
+          if [ -f state.json ]; then
+            git add -f state.json
+            if ! git diff --cached --quiet; then
+              git commit -m "state final $(date -u +%FT%TZ)" && git push origin HEAD:state --force
+            fi
+          fi
